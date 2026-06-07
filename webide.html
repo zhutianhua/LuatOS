@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LuatOS WebIDE</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: #2d2d2d;
+            border-bottom: 1px solid #3e3e3e;
+        }
+        .toolbar button {
+            padding: 6px 12px;
+            background: #0e639c;
+            border: none;
+            color: #fff;
+            border-radius: 2px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .toolbar button:hover {
+            background: #1177bb;
+        }
+        .toolbar .spacer {
+            flex: 1;
+        }
+        .toolbar .logo {
+            font-weight: 600;
+            color: #fff;
+            margin-right: 20px;
+        }
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        .sidebar {
+            width: 220px;
+            background: #252526;
+            border-right: 1px solid #3e3e3e;
+            display: flex;
+            flex-direction: column;
+        }
+        .sidebar-header {
+            padding: 10px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            color: #969696;
+            border-bottom: 1px solid #3e3e3e;
+        }
+        .file-tree {
+            flex: 1;
+            overflow-y: auto;
+            padding: 4px 0;
+        }
+        .file-item {
+            padding: 4px 12px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .file-item:hover {
+            background: #2a2d2e;
+        }
+        .file-item.active {
+            background: #094771;
+        }
+        .file-icon {
+            width: 16px;
+            text-align: center;
+        }
+        .editor-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .tabs {
+            display: flex;
+            background: #2d2d2d;
+            border-bottom: 1px solid #3e3e3e;
+        }
+        .tab {
+            padding: 8px 16px;
+            cursor: pointer;
+            font-size: 13px;
+            border-right: 1px solid #3e3e3e;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .tab:hover {
+            background: #3c3c3c;
+        }
+        .tab.active {
+            background: #1e1e1e;
+            border-bottom: 2px solid #0e639c;
+        }
+        .tab .close {
+            opacity: 0.5;
+            font-size: 16px;
+            line-height: 1;
+        }
+        .tab .close:hover {
+            opacity: 1;
+        }
+        .editor {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+        .editor textarea {
+            width: 100%;
+            height: 100%;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border: none;
+            resize: none;
+            padding: 12px;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+            outline: none;
+            tab-size: 4;
+        }
+        .statusbar {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 4px 12px;
+            background: #0e639c;
+            font-size: 12px;
+            color: #fff;
+        }
+        .statusbar .item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <span class="logo">LuatOS WebIDE</span>
+        <button onclick="runCode()">▶ 运行</button>
+        <button onclick="saveFile()">💾 保存</button>
+        <button onclick="newFile()">📄 新建</button>
+        <div class="spacer"></div>
+        <button onclick="toggleSidebar()">☰ 侧边栏</button>
+    </div>
+    <div class="main-container">
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">文件资源管理器</div>
+            <div class="file-tree" id="fileTree"></div>
+        </div>
+        <div class="editor-area">
+            <div class="tabs" id="tabs"></div>
+            <div class="editor">
+                <textarea id="editor" placeholder="选择文件开始编辑..."></textarea>
+            </div>
+        </div>
+    </div>
+    <div class="statusbar">
+        <span class="item" id="cursorPos">行 1, 列 1</span>
+        <span class="item" id="fileType">纯文本</span>
+        <span class="item">UTF-8</span>
+        <span class="item" id="status">就绪</span>
+    </div>
+
+    <script>
+        const defaultFiles = {
+            'main.lua': '-- LuatOS WebIDE 示例\nprint("Hello from LuatOS!")\n\n-- 定义一个函数\nlocal function greet(name)\n    print("Hello, " .. name .. "!")\nend\n\ngreet("World")',
+            'config.json': '{\n    "name": "LuatOS App",\n    "version": "1.0.0",\n    "description": "LuatOS WebIDE 示例项目"\n}',
+            'README.md': '# LuatOS 项目\n\n这是一个使用 LuatOS WebIDE 创建的示例项目。\n\n## 开始使用\n\n1. 编辑源文件\n2. 点击运行按钮测试'
+        };
+
+        let files = { ...defaultFiles };
+        let openTabs = ['main.lua'];
+        let activeTab = 'main.lua';
+        let sidebarVisible = true;
+
+        function renderFileTree() {
+            const tree = document.getElementById('fileTree');
+            tree.innerHTML = '';
+            for (const name in files) {
+                const ext = name.split('.').pop();
+                const icon = getFileIcon(ext);
+                const div = document.createElement('div');
+                div.className = 'file-item' + (name === activeTab ? ' active' : '');
+                div.innerHTML = `<span class="file-icon">${icon}</span>${name}`;
+                div.onclick = () => openFile(name);
+                tree.appendChild(div);
+            }
+        }
+
+        function getFileIcon(ext) {
+            const icons = {
+                'lua': '🌙',
+                'json': '📋',
+                'md': '📝',
+                'js': '📜',
+                'html': '🌐',
+                'css': '🎨'
+            };
+            return icons[ext] || '📄';
+        }
+
+        function renderTabs() {
+            const tabs = document.getElementById('tabs');
+            tabs.innerHTML = '';
+            openTabs.forEach(name => {
+                const div = document.createElement('div');
+                div.className = 'tab' + (name === activeTab ? ' active' : '');
+                div.innerHTML = `${getFileIcon(name.split('.').pop())} ${name} <span class="close" onclick="closeTab(event, '${name}')">×</span>`;
+                div.onclick = (e) => { if (e.target.className !== 'close') setActiveTab(name); };
+                tabs.appendChild(div);
+            });
+        }
+
+        function openFile(name) {
+            if (!openTabs.includes(name)) {
+                openTabs.push(name);
+            }
+            setActiveTab(name);
+        }
+
+        function setActiveTab(name) {
+            activeTab = name;
+            document.getElementById('editor').value = files[name] || '';
+            document.getElementById('fileType').textContent = getFileType(name);
+            renderTabs();
+            renderFileTree();
+        }
+
+        function getFileType(name) {
+            const ext = name.split('.').pop();
+            const types = {
+                'lua': 'Lua',
+                'json': 'JSON',
+                'md': 'Markdown',
+                'js': 'JavaScript',
+                'html': 'HTML',
+                'css': 'CSS'
+            };
+            return types[ext] || '纯文本';
+        }
+
+        function closeTab(event, name) {
+            event.stopPropagation();
+            const idx = openTabs.indexOf(name);
+            openTabs.splice(idx, 1);
+            if (openTabs.length === 0) {
+                activeTab = null;
+                document.getElementById('editor').value = '';
+            } else if (activeTab === name) {
+                setActiveTab(openTabs[Math.min(idx, openTabs.length - 1)]);
+            }
+            renderTabs();
+        }
+
+        function newFile() {
+            const name = prompt('输入文件名:', 'newfile.lua');
+            if (name && !files[name]) {
+                files[name] = '';
+                openFile(name);
+                renderFileTree();
+            }
+        }
+
+        function saveFile() {
+            files[activeTab] = document.getElementById('editor').value;
+            document.getElementById('status').textContent = '已保存 ' + new Date().toLocaleTimeString();
+        }
+
+        function runCode() {
+            const code = document.getElementById('editor').value;
+            document.getElementById('status').textContent = '运行中...';
+            setTimeout(() => {
+                console.log(code);
+                document.getElementById('status').textContent = '运行完成';
+            }, 500);
+        }
+
+        function toggleSidebar() {
+            sidebarVisible = !sidebarVisible;
+            document.getElementById('sidebar').style.display = sidebarVisible ? 'flex' : 'none';
+        }
+
+        document.getElementById('editor').addEventListener('keydown', function(e) {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = this.selectionStart;
+                const end = this.selectionEnd;
+                this.value = this.value.substring(0, start) + '    ' + this.value.substring(end);
+                this.selectionStart = this.selectionEnd = start + 4;
+            }
+        });
+
+        document.getElementById('editor').addEventListener('input', function() {
+            const lines = this.value.substring(0, this.selectionStart).split('\n');
+            document.getElementById('cursorPos').textContent = `行 ${lines.length}, 列 ${lines[lines.length - 1].length + 1}`;
+        });
+
+        renderFileTree();
+        renderTabs();
+        setActiveTab('main.lua');
+    </script>
+</body>
+</html>
